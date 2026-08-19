@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ピクセルアート 数字塗り絵</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { touch-action: none; }
+  #canvas-container { overflow: auto; max-height: 70vh; }
+  canvas { cursor: crosshair; image-rendering: pixelated; }
+</style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+
+<div class="max-w-6xl mx-auto p-4">
+  <h1 class="text-2xl font-bold text-center mb-2 text-yellow-300">🎨 ピクセルアート 数字塗り絵</h1>
+
+  <!-- Controls -->
+  <div class="flex flex-wrap gap-2 justify-center mb-3">
+    <select id="pattern-select" class="bg-gray-700 text-white px-3 py-1 rounded text-sm">
+      <option value="heart">❤️ ハート</option>
+      <option value="flower">🌸 花</option>
+      <option value="star">⭐ 星</option>
+      <option value="cat">🐱 ネコ</option>
+      <option value="tree">🌲 ツリー</option>
+      <option value="butterfly">🦋 チョウ</option>
+    </select>
+    <button onclick="loadPattern()" class="bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded text-sm">読み込む</button>
+    <button onclick="toggleUnpainted()" id="unpainted-btn" class="bg-orange-600 hover:bg-orange-700 px-3 py-1 rounded text-sm">未塗りを表示</button>
+    <button onclick="zoomIn()" class="bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded text-sm">🔍+</button>
+    <button onclick="zoomOut()" class="bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded text-sm">🔍-</button>
+    <button onclick="resetCanvas()" class="bg-red-700 hover:bg-red-600 px-3 py-1 rounded text-sm">リセット</button>
+  </div>
+
+  <!-- Progress -->
+  <div class="text-center mb-2">
+    <span id="progress-text" class="text-yellow-300 font-bold text-lg">0%</span>
+    <span class="text-gray-400 text-sm ml-2">完成</span>
+  </div>
+
+  <!-- Color Palette -->
+  <div class="mb-3">
+    <p class="text-center text-sm text-gray-400 mb-1">カラーパレット（番号をクリックして選択）</p>
+    <div id="palette" class="flex flex-wrap justify-center gap-2"></div>
+  </div>
+
+  <!-- Canvas -->
+  <div id="canvas-container" class="flex justify-center">
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <p class="text-center text-gray-500 text-xs mt-2">色を選んでセルをクリック・ドラッグで塗れます</p>
+</div>
+
+<script>
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+const PALETTE = [
+  null,
+  '#FF4444', // 1 Red
+  '#FF8C00', // 2 Orange
+  '#FFD700', // 3 Yellow
+  '#44CC44', // 4 Green
+  '#4488FF', // 5 Blue
+  '#AA44FF', // 6 Purple
+  '#FF69B4', // 7 Pink
+  '#8B4513', // 8 Brown
+  '#FFFFFF', // 9 White
+  '#888888', // 10 Gray
+  '#000000', // 11 Black
+  '#00CCCC', // 12 Cyan
+];
+
+const PALETTE_NAMES = ['','赤','橙','黄','緑','青','紫','ピンク','茶','白','グレー','黒','水色'];
+
+const CELL = 20;
+const GRID_W = 20;
+const GRID_H = 20;
+
+let scale = 1;
+let pattern = [];
+let painted = [];
+let selectedColor = 1;
+let showUnpainted = false;
+let isPainting = false;
+
+const PATTERNS = {
+  heart: [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,1,1,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0],
+    [0,1,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0],
+    [0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0],
+    [0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0],
+    [0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0],
+    [0,0,0,0,0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0],
+    [0,0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+  ],
+  flower: generateFlower(),
+  star: generateStar(),
+  cat: generateCat(),
+  tree: generateTree(),
+  butterfly: generateButterfly(),
+};
+
+function generateFlower() {
+  const g = Array.from({length:20},()=>Array(20).fill(0));
+  // stem
+  for(let y=12;y<18;y++) { g[y][9]=4; g[y][10]=4; }
+  // center
+  for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++) {
+    if(dx*dx+dy*dy<=4) g[9+dy][9+dx]=3;
+  }
+  // petals
+  const petals=[[2,0],[−2,0],[0,2],[0,−2],[2,2],[2,−2],[−2,2],[−2,−2]];
+  [[4,0],[−4,0],[0,4],[0,−4],[3,3],[3,−3],[−3,3],[−3,−3]].forEach(([dy,dx])=>{
+    for(let oy=−1;oy<=1;oy++) for(let ox=−1;ox<=1;ox++) {
+      const ny=9+dy+oy, nx=9+dx+ox;
+      if(ny>=0&&ny<20&&nx>=0&&nx<20) g[ny][nx]=7;
+    }
+  });
+  return g;
+}
+
+function generateStar() {
+  const g = Array.from({length:20},()=>Array(20).fill(0));
+  // Draw a 5-pointed star pattern
+  for(let y=0;y<20;y++) for(let x=0;x<20;x++) {
+    const cx=9.5,cy=9.5;
+    const dx=x-cx, dy=y-cy;
+    const angle=Math.atan2(dx,−dy);
+    const dist=Math.sqrt(dx*dx+dy*dy);
+    const sector=Math.floor((angle/(Math.PI*2)*5+5)%5);
+    const innerR=3.5, outerR=9;
+    const sectorAngle=((angle/(Math.PI*2)*5+5)%5)%1;
+    const r=sectorAngle<0.5
+      ? innerR+(outerR−innerR)*sectorAngle*2
+      : innerR+(outerR−innerR)*(1−sectorAngle)*2;
+    if(dist<=r) g[y][x]=3;
+  }
+  return g;
+}
+
+function generateCat() {
+  const g = Array.from({length:20},()=>Array(20).fill(0));
+  // Body
+  for(let y=10;y<18;y++) for(let x=5;x<15;x++) {
+    const cx=10,cy=14;
+    if((x-cx)*(x-cx)/25+(y-cy)*(y-cy)/16<=1) g[y][x]=10;
+  }
+  // Head
+  for(let y=3;y<11;y++) for(let x=5;x<15;x++) {
+    const cx=10,cy=7;
+    if((x-cx)*(x-cx)/16+(y-cy)*(y-cy)/16<=1) g[y][x]=10;
+  }
+  // Ears
+  g[2][6]=10; g[2][7]=10; g[3][6]=10;
+  g[2][12]=10; g[2][13]=10; g[3][13]=10;
+  // Eyes
+  g[6][8]=11; g[6][12]=11;
+  // Nose
+  g[8][10]=7;
+  // Stripes
+  g[4][10]=9; g[12][10]=9; g[13][8]=9; g[13][12]=9;
+  return g;
+}
+
+function generateTree() {
+  const g = Array.from({length:20},()=>Array(20).fill(0));
+  // Trunk
+  for(let y=15;y<20;y++) { g[y][9]=8; g[y][10]=8; }
+  // Layers
+  [[14,8,11],[12,7,12],[10,6,13],[8,5,14],[6,4,15]].forEach(([yr,xs,xe])=>{
+    for(let x=xs;x<xe;x++) g[yr][x]=4;
+    for(let x=xs;x<xe;x++) g[yr-1][x]=4;
+  });
+  // Star on top
+  g[4][9]=3; g[4][10]=3; g[5][9]=3;
+  return g;
+}
+
+function generateButterfly() {
+  const g = Array.from({length:20},()=>Array(20).fill(0));
+  // Body
+  for(let y=5;y<16;y++) g[y][9]=11;
+  // Wings
+  for(let y=5;y<12;y++) {
+    const w=Math.round((y-5)*1.5)+1;
+    for(let x=10;x<10+w&&x<20;x++) g[y][x]=5;
+    for(let x=9-w;x<9&&x>=0;x++) g[y][x]=5;
+  }
+  for(let y=11;y<16;y++) {
+    const w=Math.round((15-y)*1)+1;
+    for(let x=10;x<10+w&&x<20;x++) g[y][x]=12;
+    for(let x=9-w;x<9&&x>=0;x++) g[y][x]=12;
+  }
+  // Pattern dots
+  [[7,12],[7,6],[13,11],[13,7]].forEach(([y,x])=>{ if(y<20&&x<20) g[y][x]=3; });
+  return g;
+}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let currentPatternName = 'heart';
+
+function initPainted() {
+  painted = Array.from({length:GRID_H},()=>Array(GRID_W).fill(0));
+}
+
+function loadSaved() {
+  const key = 'pixel-art-painted-'+currentPatternName;
+  const saved = localStorage.getItem(key);
+  if(saved) painted = JSON.parse(saved);
+  else initPainted();
+}
+
+function savePainted() {
+  localStorage.setItem('pixel-art-painted-'+currentPatternName, JSON.stringify(painted));
+}
+
+function loadPattern() {
+  currentPatternName = document.getElementById('pattern-select').value;
+  pattern = PATTERNS[currentPatternName];
+  loadSaved();
+  draw();
+}
+
+function getCompletion() {
+  let total=0, done=0;
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++) {
+    if(pattern[y][x]!==0) { total++; if(painted[y][x]===pattern[y][x]) done++; }
+  }
+  return total===0 ? 0 : Math.round(done/total*100);
+}
+
+function draw() {
+  const S = CELL * scale;
+  canvas.width = GRID_W * S;
+  canvas.height = GRID_H * S;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  for(let y=0;y<GRID_H;y++) {
+    for(let x=0;x<GRID_W;x++) {
+      const pn = pattern[y][x];
+      const pc = painted[y][x];
+      const px = x*S, py = y*S;
+
+      if(pn === 0) {
+        ctx.fillStyle = '#1a1a2e';
+        ctx.fillRect(px,py,S,S);
+      } else {
+        if(pc !== 0 && pc === pn) {
+          ctx.fillStyle = PALETTE[pn];
+          ctx.fillRect(px,py,S,S);
+        } else if(showUnpainted && pc === 0 && pn !== 0) {
+          ctx.fillStyle = '#fffacd';
+          ctx.fillRect(px,py,S,S);
+          if(S>=16) {
+            ctx.fillStyle='#333';
+            ctx.font=`${Math.max(8,S*0.45)}px Arial`;
+            ctx.textAlign='center';
+            ctx.textBaseline='middle';
+            ctx.fillText(pn, px+S/2, py+S/2);
+          }
+        } else if(pc !== 0 && pc !== pn) {
+          ctx.fillStyle = PALETTE[pc] || '#ccc';
+          ctx.fillRect(px,py,S,S);
+          ctx.strokeStyle='#ff0000';
+          ctx.lineWidth=1;
+          ctx.strokeRect(px+1,py+1,S-2,S-2);
+        } else {
+          ctx.fillStyle = '#2a2a3e';
+          ctx.fillRect(px,py,S,S);
+          if(S>=16) {
+            ctx.fillStyle='#888';
+            ctx.font=`${Math.max(8,S*0.45)}px Arial`;
+            ctx.textAlign='center';
+            ctx.textBaseline='middle';
+            ctx.fillText(pn, px+S/2, py+S/2);
+          }
+        }
+      }
+      // Grid line
+      ctx.strokeStyle='rgba(255,255,255,0.1)';
+      ctx.lineWidth=0.5;
+      ctx.strokeRect(px,py,S,S);
+    }
+  }
+
+  const pct = getCompletion();
+  document.getElementById('progress-text').textContent = pct + '%';
+  if(pct===100) {
+    document.getElementById('progress-text').textContent = '🎉 完成！ 100%';
+  }
+}
+
+function getCellFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const S = CELL * scale;
+  let cx, cy;
+  if(e.touches) {
+    cx = e.touches[0].clientX - rect.left;
+    cy = e.touches[0].clientY - rect.top;
+  } else {
+    cx = e.clientX - rect.left;
+    cy = e.clientY - rect.top;
+  }
+  const gx = Math.floor(cx/S);
+  const gy = Math.floor(cy/S);
+  return [gx, gy];
+}
+
+function paintCell(gx, gy) {
+  if(gx<0||gx>=GRID_W||gy<0||gy>=GRID_H) return;
+  if(pattern[gy][gx]===0) return;
+  painted[gy][gx] = selectedColor;
+  savePainted();
+  draw();
+}
+
+canvas.addEventListener('mousedown', e => {
+  isPainting = true;
+  const [gx,gy] = getCellFromEvent(e);
+  paintCell(gx,gy);
+});
+canvas.addEventListener('mousemove', e => {
+  if(!isPainting) return;
+  const [gx,gy] = getCellFromEvent(e);
+  paintCell(gx,gy);
+});
+canvas.addEventListener('mouseup', () => isPainting=false);
+canvas.addEventListener('touchstart', e => {
+  isPainting=true;
+  e.preventDefault();
+  const [gx,gy]=getCellFromEvent(e);
+  paintCell(gx,gy);
+},{passive:false});
+canvas.addEventListener('touchmove', e => {
+  if(!isPainting)return;
+  e.preventDefault();
+  const [gx,gy]=getCellFromEvent(e);
+  paintCell(gx,gy);
+},{passive:false});
+canvas.addEventListener('touchend',()=>isPainting=false);
+
+function zoomIn() { scale=Math.min(scale+0.5,4); draw(); }
+function zoomOut() { scale=Math.max(scale-0.5,0.5); draw(); }
+function toggleUnpainted() {
+  showUnpainted=!showUnpainted;
+  document.getElementById('unpainted-btn').textContent=showUnpainted?'未塗り非表示':'未塗りを表示';
+  draw();
+}
+function resetCanvas() {
+  if(!confirm('塗り絵をリセットしますか？')) return;
+  initPainted();
+  savePainted();
+  draw();
+}
+
+// Build palette UI
+const paletteEl = document.getElementById('palette');
+for(let i=1;i<=12;i++) {
+  const btn = document.createElement('button');
+  btn.id='pal-'+i;
+  btn.className='flex flex-col items-center p-1 rounded border-2 border-transparent hover:border-yellow-400 transition-all';
+  btn.onclick=()=>selectColor(i);
+  const swatch = document.createElement('div');
+  swatch.style.width='28px';
+  swatch.style.height='28px';
+  swatch.style.background=PALETTE[i];
+  swatch.style.borderRadius='4px';
+  swatch.style.border='1px solid #555';
+  const label = document.createElement('span');
+  label.className='text-xs text-gray-300 mt-0.5';
+  label.textContent=i;
+  btn.appendChild(swatch);
+  btn.appendChild(label);
+  paletteEl.appendChild(btn);
+}
+
+function selectColor(n) {
+  selectedColor=n;
+  for(let i=1;i<=12;i++) {
+    document.getElementById('pal-'+i).classList.toggle('border-yellow-400', i===n);
+    document.getElementById('pal-'+i).classList.toggle('border-transparent', i!==n);
+  }
+}
+
+selectColor(1);
+loadPattern();
+</script>
+</body>
+</html>
